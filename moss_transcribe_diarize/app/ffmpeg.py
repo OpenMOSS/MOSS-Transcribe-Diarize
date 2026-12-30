@@ -43,17 +43,29 @@ def probe_media(path: str | Path) -> dict[str, Any]:
     return json.loads(completed.stdout or "{}")
 
 
-def probe_video_size(path: str | Path, *, default: tuple[int, int] = (1920, 1080)) -> tuple[int, int]:
+def _video_stream(path: str | Path) -> dict[str, Any] | None:
+    for stream in probe_media(path).get("streams", []):
+        if stream.get("codec_type") == "video" and not stream.get("disposition", {}).get("attached_pic"):
+            return stream
+    return None
+
+
+def probe_video_info(
+    path: str | Path, *, default: tuple[int, int] = (1920, 1080)
+) -> tuple[tuple[int, int], bool | None]:
+    """Return the ASS canvas size and whether there is video (None if probing failed)."""
     try:
-        media = probe_media(path)
+        stream = _video_stream(path)
     except Exception:
-        return default
-    for stream in media.get("streams", []):
-        if stream.get("codec_type") == "video":
-            width = int(stream.get("width") or default[0])
-            height = int(stream.get("height") or default[1])
-            return width, height
-    return default
+        return default, None
+    if stream is None:
+        return default, False
+    size = int(stream.get("width") or default[0]), int(stream.get("height") or default[1])
+    return size, True
+
+
+def probe_video_size(path: str | Path, *, default: tuple[int, int] = (1920, 1080)) -> tuple[int, int]:
+    return probe_video_info(path, default=default)[0]
 
 
 def burn_ass_subtitles(
@@ -68,6 +80,8 @@ def burn_ass_subtitles(
         raise RuntimeError("ffmpeg and ffprobe are required for video rendering.")
 
     input_media = Path(input_media).resolve()
+    if _video_stream(input_media) is None:
+        raise ValueError("Burning subtitles requires a video stream.")
     ass_path = Path(ass_path).resolve()
     output_path = Path(output_path).resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)

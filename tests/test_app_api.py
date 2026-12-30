@@ -180,6 +180,45 @@ class AppApiTest(unittest.TestCase):
             self.assertEqual(deleted.status_code, 200)
             self.assertEqual(client.get(f"/api/jobs/{job_id}").status_code, 404)
 
+    @patch("moss_transcribe_diarize.app.jobs.detect_ffmpeg")
+    @patch("moss_transcribe_diarize.app.ffmpeg.probe_media", return_value={"streams": [{"codec_type": "audio"}]})
+    def test_audio_only_job_keeps_subtitles_without_rendering(self, _probe, tools):
+        from fastapi.testclient import TestClient
+        from moss_transcribe_diarize.app.server import create_app
+
+        tools.return_value.available = True
+        with tempfile.TemporaryDirectory() as tmpdir:
+            app = create_app(model_path="fake-model", runs_dir=tmpdir)
+            app.state.manager.model_runner = FakeRunner()
+            client = TestClient(app)
+            job_id = client.post("/api/jobs", files={"file": ("voice.wav", b"audio", "audio/wav")}).json()["id"]
+            url = f"/api/jobs/{job_id}"
+            for _ in range(40):
+                job = client.get(url).json()
+                if job["status"] == "waiting_review":
+                    break
+                time.sleep(0.05)
+            self.assertIs(job["has_video"], False)
+            self.assertEqual(client.get(f"{url}/download?kind=srt").status_code, 200)
+            render = client.post(f"{url}/render", json={"style": {}})
+            self.assertEqual(render.status_code, 400)
+            self.assertEqual(render.json()["code"], "video_required")
+            self.assertEqual(client.get(url).json()["status"], "waiting_review")
+
+            # A job saved before stream detection was added starts with unknown media.
+            app.state.manager.get_job(job_id).has_video = None
+            with patch("moss_transcribe_diarize.app.jobs.burn_ass_subtitles") as burn:
+                self.assertEqual(client.post(f"{url}/render", json={"style": {}}).status_code, 200)
+                for _ in range(40):
+                    job = client.get(url).json()
+                    if job["status"] == "waiting_review" and job["has_video"] is False:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(job["status"], "waiting_review")
+                self.assertIs(job["has_video"], False)
+                burn.assert_not_called()
+            self.assertEqual(client.get(f"{url}/download?kind=srt").status_code, 200)
+
     def test_running_job_exposes_live_token_progress(self):
         from fastapi.testclient import TestClient
         from moss_transcribe_diarize.app.server import create_app

@@ -438,7 +438,8 @@ mtd-subtitle-web \
   --port 7860
 ```
 
-Open `http://127.0.0.1:7860`, upload an audio/video file, review the parsed subtitle segments, then download JSON/SRT/ASS or burn an MP4 if `ffmpeg` and `ffprobe` are available on `PATH`.
+Open `http://127.0.0.1:7860`, upload an audio/video file, review the parsed subtitle segments, then download JSON/SRT/ASS. Burning subtitles to MP4 requires a video stream and both `ffmpeg` and `ffprobe` on `PATH`.
+For audio-only files (including cover art), omit `--render`. The editor disables burn-in and the render endpoint returns HTTP 400 (`video_required`) when no video is detected.
 The web interface supports Simplified Chinese and English. It follows the browser language on first use, and the language selector in the header applies changes immediately and remembers your choice.
 
 For batch processing:
