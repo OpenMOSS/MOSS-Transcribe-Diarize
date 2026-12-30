@@ -21,7 +21,7 @@ from moss_transcribe_diarize.subtitle import (
     write_text,
 )
 
-from .ffmpeg import burn_ass_subtitles, detect_ffmpeg, probe_video_size
+from .ffmpeg import burn_ass_subtitles, detect_ffmpeg, probe_video_info
 from .model_runner import ModelRunner
 
 
@@ -55,6 +55,7 @@ class JobRecord:
     generated_tokens: int | None = None
     elapsed_sec: float | None = None
     subtitle_style: dict[str, Any] = field(default_factory=dict)
+    has_video: bool | None = None
 
     @property
     def raw_transcript_path(self) -> Path:
@@ -134,6 +135,7 @@ class JobRecord:
             generated_tokens=data.get("generated_tokens"),
             elapsed_sec=data.get("elapsed_sec"),
             subtitle_style=dict(data.get("subtitle_style") or {}),
+            has_video=data.get("has_video"),
         )
 
 
@@ -322,6 +324,8 @@ class JobManager:
             raise JobManagerError("ffmpeg_unavailable", "ffmpeg and ffprobe are not available on PATH.")
         if not job.segments_path.exists():
             raise JobManagerError("subtitles_unavailable", "No subtitle segments are available for this job.")
+        if job.has_video is False:
+            raise JobManagerError("video_required", "Burning subtitles requires a video stream.")
         threading.Thread(
             target=self._render_job,
             args=(job.id, SubtitleStyle.from_dict(style_payload)),
@@ -410,7 +414,10 @@ class JobManager:
             try:
                 self._set_status(job, "rendering", 0.97, error=None)
                 segments = [SubtitleSegment.from_dict(item) for item in self.list_segments(job.id)]
-                width, height = probe_video_size(job.input_path)
+                # Older jobs have no stream information until the first render.
+                (width, height), job.has_video = probe_video_info(job.input_path)
+                if job.has_video is False:
+                    raise ValueError("Burning subtitles requires a video stream.")
                 write_text(job.ass_path, export_ass(segments, style=style, video_width=width, video_height=height))
                 burn_ass_subtitles(job.input_path, job.ass_path, job.output_path)
                 self._set_status(job, "done", 1.0, error=None)
@@ -432,7 +439,7 @@ class JobManager:
             export_srt(segments, show_speaker=style.show_speaker, speaker_names=style.speaker_names),
             encoding="utf-8-sig",
         )
-        width, height = probe_video_size(job.input_path)
+        (width, height), job.has_video = probe_video_info(job.input_path)
         write_text(
             job.ass_path,
             export_ass(segments, style=style, video_width=width, video_height=height),

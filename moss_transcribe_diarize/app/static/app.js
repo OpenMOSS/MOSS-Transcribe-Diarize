@@ -93,7 +93,7 @@ async function refreshRuntime() {
     runtimeState = ffmpegAvailable ? 'available' : 'unavailable';
     renderRuntimeStatus();
     if (importErrorDescriptor && importErrorDescriptor.fallbackKey === 'runtime.connectionHelp') clearImportError();
-    renderBtn.disabled = !ffmpegAvailable;
+    updateRenderAction(currentJob);
     applyInferenceDefaults(data.inference || {});
     renderModelInfo(data.model || {});
   } catch (err) {
@@ -516,13 +516,19 @@ function updateEditorChrome(job, options = {}) {
     else if (truncationWarning(job)) setTaskNoticeKey('notice.truncatedShort', 'warning');
     else setTaskNotice('', '');
   }
-  renderBtn.disabled = !ffmpegAvailable || job.status === 'rendering';
-  renderBtn.textContent = job.status === 'rendering'
-    ? t('actions.burning')
-    : ffmpegAvailable ? t('actions.burnVideo') : t('actions.ffmpegUnavailable');
+  updateRenderAction(job);
   updateRerunAction(job);
   setSaveState(editorDirty ? 'dirty' : 'saved', editorDirty ? 'save.dirty' : 'save.saved');
   renderDownloads(job.status);
+}
+
+function updateRenderAction(job) {
+  const audioOnly = job?.has_video === false;
+  const rendering = job?.status === 'rendering';
+  renderBtn.disabled = !ffmpegAvailable || audioOnly || rendering;
+  if (audioOnly) renderBtn.textContent = t('actions.audioOnly');
+  else if (rendering) renderBtn.textContent = t('actions.burning');
+  else renderBtn.textContent = ffmpegAvailable ? t('actions.burnVideo') : t('actions.ffmpegUnavailable');
 }
 
 function setTaskNotice(message, kind) {

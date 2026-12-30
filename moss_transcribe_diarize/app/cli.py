@@ -81,7 +81,10 @@ def main() -> None:
     if args.render:
         if not detect_ffmpeg().available:
             raise SystemExit("ffmpeg and ffprobe are required for --render.")
-        output_path = burn_ass_subtitles(input_path, ass_path, out_dir / "output.mp4")
+        try:
+            output_path = burn_ass_subtitles(input_path, ass_path, out_dir / "output.mp4")
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
 
     summary = {
         "input": str(input_path),

@@ -21,6 +21,7 @@ ERROR_STATUS_CODES = {
     "invalid_max_new_tokens": 400,
     "invalid_temperature": 400,
     "ffmpeg_unavailable": 503,
+    "video_required": 400,
     "subtitles_unavailable": 503,
     "file_not_ready": 404,
 }
